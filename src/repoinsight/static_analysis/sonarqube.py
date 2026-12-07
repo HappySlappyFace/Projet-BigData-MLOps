@@ -23,7 +23,7 @@ from repoinsight.domain import Measurement, MeasurementStatus, RepoRef
 SOURCE = "sonarqube"
 
 # Languages whose results we compare. Other files are excluded so that metrics stay
-# comparable across repositories (see docs/decisions/0002-sonarqube-integration.md).
+# comparable across repositories (see docs/decisions/0001-sonarqube-integration.md).
 INCLUSIONS = ",".join(f"**/*.{ext}" for ext in ("py", "js", "jsx", "mjs", "cjs", "ts", "tsx"))
 EXCLUSIONS = ",".join(
     (

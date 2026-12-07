@@ -1,2 +1,45 @@
-[caveman: aged Write/Edit input archived (3027 bytes) — use caveman_retrieve for verbatim bytes]
-<<ccr:ccr_02d4aaacbc1f1d4c14a7e6e40f3c7745>>
+# RepoInsight — instructions for Claude
+
+Full brief: `contexte.md` (French). Architecture: `docs/architecture.md`. Decisions: `docs/decisions/`.
+
+## Goal (do not drift)
+
+"Une plateforme intelligente d'évaluation de la qualité, de la maintenabilité et de la
+facilité de prise en main des repositories GitHub." Not a SonarQube dashboard, not repo
+recommendation, not topic modeling. Two-student project; soutenance in February.
+
+## Non-negotiable rules
+
+- Never execute code from an analysed repository on the host. Build/test execution only
+  in an ephemeral isolated VM (`sandbox/`, not built yet); if unavailable, keep it disabled.
+- No tokens or platform secrets in execution environments or the scanner process.
+- Never invent scores, SonarQube results or model metrics. A missing value is
+  `Measurement.unavailable(reason)`, never 0.
+- Keep roles separate: SonarQube = static analysis (measured), NLP = README features,
+  ML = trained + evaluated model (predicted), rules = evidence-backed recommendations.
+- Do not claim an ML model exists until it is trained and evaluated on identified data.
+- Add technologies only for a demonstrated need (Kafka/Airflow: see ADR 0002 triggers).
+
+## Code conventions
+
+- One package `src/repoinsight`, one Docker image, roles chosen by command
+  (`worker`, `migrate`, `dashboard`, CLI).
+- Every stored value is a `Measurement` (`domain.py`): key, value, status
+  (measured/computed/predicted/unavailable), source, collected_at, detail.
+- Measurement keys are namespaced: `github.*`, `readme.*`, `sonar.*`. Dashboard labels
+  and grouping live in `dashboard/catalog.py`.
+- Schema changes: edit `storage/db.py`, then `uv run alembic revision --autogenerate`;
+  CI runs `alembic check`.
+- Dashboard: pure data shaping in `dashboard/data.py` (unit-tested), Streamlit rendering
+  in `dashboard/views.py`. The dashboard holds no GitHub/SonarQube credentials.
+
+## Commands
+
+```bash
+uv sync && uv run pytest -q
+uv run ruff check . && uv run ruff format --check .
+docker compose up -d --build
+docker compose exec worker repoinsight submit https://github.com/<owner>/<name>
+```
+
+Local Docker has no buildx: the Dockerfile must not use BuildKit-only syntax (`--mount`).
