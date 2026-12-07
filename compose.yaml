@@ -1,0 +1,128 @@
+# RepoInsight platform — local development and single-host deployment.
+#
+#   cp .env.example .env            # then fill in the values
+#   docker compose up -d --build    # postgres, sonarqube, migrate (one-shot), worker
+#   docker compose run --rm cli analyze https://github.com/<owner>/<name>
+#
+# Host prerequisite for SonarQube (embedded Elasticsearch): vm.max_map_count >= 524288
+# Ports are bound to 127.0.0.1 only; expose publicly through a reverse proxy, not here.
+
+x-app: &app
+  build:
+    context: .
+    dockerfile: infra/docker/app.Dockerfile
+  image: repoinsight-app:${APP_VERSION:-dev}
+  # Explicit list (no env_file): app containers only get the secrets they use.
+  environment:
+    DATABASE_URL: postgresql+psycopg://repoinsight:${POSTGRES_PASSWORD}@postgres:5432/repoinsight
+    GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+    SONAR_URL: http://sonarqube:9000
+    SONAR_TOKEN: ${SONAR_TOKEN:-}
+  volumes:
+    - app-data:/data
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: repoinsight
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: repoinsight
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U repoinsight -d repoinsight"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    <<: *app
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  worker:
+    <<: *app
+    command: ["worker"]
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      sonarqube:
+        condition: service_healthy
+
+  # Ad-hoc commands: `docker compose run --rm cli <command>`
+  cli:
+    <<: *app
+    profiles: ["tools"]
+    command: ["--help"]
+
+  # --- SonarQube (static analysis engine, external to our code) ---------------------
+  sonarqube:
+    image: sonarqube:${SONARQUBE_VERSION:-26.12.0.136340-community}
+    restart: unless-stopped
+    depends_on:
+      sonar-db:
+        condition: service_healthy
+    environment:
+      SONAR_JDBC_URL: jdbc:postgresql://sonar-db:5432/sonar
+      SONAR_JDBC_USERNAME: sonar
+      SONAR_JDBC_PASSWORD: ${SONAR_DB_PASSWORD:?set SONAR_DB_PASSWORD in .env}
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-extensions:/opt/sonarqube/extensions
+      - sonarqube-logs:/opt/sonarqube/logs
+    ports:
+      - "127.0.0.1:9000:9000"
+    healthcheck:
+      # The image ships no curl/wget; bash /dev/tcp is enough to query the status API.
+      # Explicit bash: CMD-SHELL would use /bin/sh (dash), which has no /dev/tcp.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /api/system/status HTTP/1.0\r\n\r\n' >&3 &&
+          grep -q '"status":"UP"' <&3
+      interval: 10s
+      timeout: 5s
+      start_period: 120s
+      retries: 30
+    ulimits:
+      nofile: { soft: 131072, hard: 131072 }
+      nproc: 8192
+
+  # SonarQube's own database, kept separate from the platform's data so either can be
+  # upgraded, backed up or reset independently.
+  sonar-db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: sonar
+      POSTGRES_PASSWORD: ${SONAR_DB_PASSWORD:?set SONAR_DB_PASSWORD in .env}
+      POSTGRES_DB: sonar
+    volumes:
+      - sonar-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sonar -d sonar"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres-data:
+  app-data:
+  sonarqube-data:
+  sonarqube-extensions:
+  sonarqube-logs:
+  sonar-db-data:
