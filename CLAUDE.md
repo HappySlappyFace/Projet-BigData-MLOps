@@ -11,7 +11,8 @@ recommendation, not topic modeling. Two-student project; soutenance in February.
 ## Non-negotiable rules
 
 - Never execute code from an analysed repository on the host. Build/test execution only
-  in an ephemeral isolated VM (`sandbox/`, not built yet); if unavailable, keep it disabled.
+  in an ephemeral Firecracker microVM (`sandbox/`, ADR 0003); if `/dev/kvm` is unavailable,
+  keep `EXECUTION_ENABLED=false`. Never let pytest collect `tests/sandbox/payloads/` on the host.
 - No tokens or platform secrets in execution environments or the scanner process.
 - Never invent scores, SonarQube results or model metrics. A missing value is
   `Measurement.unavailable(reason)`, never 0.
@@ -40,6 +41,7 @@ uv sync && uv run pytest -q
 uv run ruff check . && uv run ruff format --check .
 docker compose up -d --build
 docker compose exec worker repoinsight submit https://github.com/<owner>/<name>
+docker compose --profile sandbox up -d --build && uv run pytest -m sandbox tests/sandbox
 ```
 
 Local Docker has no buildx: the Dockerfile must not use BuildKit-only syntax (`--mount`).

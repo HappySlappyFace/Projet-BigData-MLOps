@@ -5,6 +5,10 @@
 #   open http://localhost:8501
 #   docker compose run --rm cli analyze https://github.com/<owner>/<name>
 #
+# Running tests in Firecracker microVMs needs /dev/kvm (see docs/decisions/0003):
+#   EXECUTION_ENABLED=true and KVM_GID=$(getent group kvm | cut -d: -f3) in .env, then
+#   docker compose --profile sandbox up -d --build
+#
 # Host prerequisite for SonarQube (embedded Elasticsearch): vm.max_map_count >= 524288
 # Ports are bound to 127.0.0.1 only; expose publicly through a reverse proxy, not here.
 
@@ -19,8 +23,11 @@ x-app: &app
     GITHUB_TOKEN: ${GITHUB_TOKEN:-}
     SONAR_URL: http://sonarqube:9000
     SONAR_TOKEN: ${SONAR_TOKEN:-}
+    EXECUTION_ENABLED: ${EXECUTION_ENABLED:-false}
+    SPOOL_DIR: /spool
   volumes:
     - app-data:/data
+    - sandbox-spool:/spool
   depends_on:
     migrate:
       condition: service_completed_successfully
@@ -88,6 +95,55 @@ services:
     profiles: ["tools"]
     command: ["--help"]
 
+  # --- Isolated execution (profile `sandbox`) -----------------------------------------
+  # Boots one Firecracker microVM per test job. Untrusted code runs only inside the VM;
+  # this container is the jail around Firecracker: no secrets, no capabilities, read-only,
+  # resource-capped, and no network except the egress proxy.
+  executor:
+    build:
+      context: .
+      dockerfile: infra/docker/executor.Dockerfile
+    image: repoinsight-executor:${APP_VERSION:-dev}
+    profiles: ["sandbox"]
+    restart: unless-stopped
+    environment:
+      SPOOL_DIR: /spool
+      SANDBOX_PROXY: sandbox-proxy:3128
+    devices:
+      - /dev/kvm
+    group_add:
+      - "${KVM_GID:?set KVM_GID in .env (getent group kvm)}"
+    volumes:
+      - sandbox-spool:/spool
+    networks: [sandbox-egress]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 128
+    mem_limit: 3g  # VM memory (2 GiB) + Firecracker/executor overhead
+    cpus: 2
+    depends_on:
+      sandbox-proxy:
+        condition: service_started
+
+  # Egress for the VM: HTTPS CONNECT to PyPI only (package downloads, never uploads).
+  sandbox-proxy:
+    build:
+      context: infra/sandbox-proxy
+    image: repoinsight-sandbox-proxy:${APP_VERSION:-dev}
+    profiles: ["sandbox"]
+    restart: unless-stopped
+    networks: [sandbox-egress, sandbox-internet]
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 128m
+
   # --- SonarQube (static analysis engine, external to our code) ---------------------
   sonarqube:
     image: sonarqube:${SONARQUBE_VERSION:-26.12.0.136340-community}
@@ -141,7 +197,16 @@ services:
       timeout: 3s
       retries: 20
 
+networks:
+  default:
+  # Executor <-> proxy only. `internal`: no route to the internet or other services.
+  sandbox-egress:
+    internal: true
+  # The proxy's own way out (and nothing else is attached to it).
+  sandbox-internet:
+
 volumes:
+  sandbox-spool:
   postgres-data:
   app-data:
   sonarqube-data:

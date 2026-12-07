@@ -30,3 +30,7 @@ jobs:
       - run: docker build -f infra/docker/app.Dockerfile -t repoinsight:ci .
       - run: docker run --rm repoinsight:ci repoinsight --help
       - run: docker run --rm --entrypoint sonar-scanner repoinsight:ci --version
+      # Sandbox images (no KVM on hosted runners: the VM itself is tested locally).
+      - run: docker build -f infra/docker/executor.Dockerfile -t repoinsight-executor:ci .
+      - run: docker run --rm --entrypoint firecracker repoinsight-executor:ci --version
+      - run: docker build -t repoinsight-sandbox-proxy:ci infra/sandbox-proxy

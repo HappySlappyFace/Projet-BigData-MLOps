@@ -20,7 +20,7 @@ Le cadrage complet du projet est dans [`contexte.md`](contexte.md) ; l'architect
 | Dashboard Streamlit : analyser, rapport, comparer, historique | fonctionne |
 | Analyse NLP du README, modèle ML documentaire | à faire |
 | MLflow, monitoring, réentraînement | à faire |
-| Builds/tests en VM isolée | à faire (aucun code du dépôt analysé n'est exécuté aujourd'hui) |
+| Tests Python en microVM Firecracker isolée + couverture importée dans SonarQube | fonctionne (optionnel, nécessite `/dev/kvm`) |
 
 Chaque valeur stockée porte un statut : `measured` (GitHub/SonarQube), `computed`
 (dérivée par RepoInsight), `predicted` (modèle ML) ou `unavailable` (avec la raison).
@@ -48,6 +48,21 @@ docker compose up -d worker
 `bootstrap.sh` remplace le mot de passe admin par défaut et crée l'utilisateur
 `repoinsight-worker`, limité aux droits d'analyse : le worker ne détient jamais d'accès
 administrateur. `GITHUB_TOKEN` est optionnel (sans token : 60 requêtes GitHub/heure).
+
+### Exécution isolée des tests (optionnelle)
+
+Les tests des dépôts analysés s'exécutent uniquement dans une microVM Firecracker
+éphémère (une par analyse), jamais sur l'hôte. Conception et menaces :
+[ADR 0003](docs/decisions/0003-isolated-execution.md). Prérequis : `/dev/kvm` accessible.
+
+```bash
+# dans .env : EXECUTION_ENABLED=true et KVM_GID=$(getent group kvm | cut -d: -f3)
+docker compose --profile sandbox up -d --build   # ajoute executor + sandbox-proxy
+uv run pytest -m sandbox tests/sandbox           # suite d'attaques contre la vraie VM
+```
+
+Sans ce profil (`EXECUTION_ENABLED=false`), aucun code des dépôts n'est exécuté et les
+résultats de tests sont affichés comme indisponibles.
 
 ## Utilisation en ligne de commande
 
@@ -78,11 +93,15 @@ src/repoinsight/
   collection/          client GitHub, extraction sécurisée des archives
   storage/             schéma PostgreSQL, requêtes, stockage brut
   static_analysis/     scanner SonarQube + client API
+  execution/           côté worker de l'exécution isolée : politique, spool, lecture des résultats
   pipeline/            enchaînement d'une analyse, file d'attente, worker
   dashboard/           application Streamlit
   cli.py               commande `repoinsight`
+sandbox/guest/         programme exécuté dans la microVM (PID 1)
+sandbox/host/          executor : lance une microVM Firecracker par job
 migrations/            migrations Alembic
-infra/                 Dockerfile, initialisation SonarQube
+infra/                 Dockerfiles, initialisation SonarQube, proxy d'egress du sandbox
 tests/unit/            tests (pytest)
+tests/sandbox/         charges hostiles exécutées dans la vraie VM (-m sandbox)
 docs/                  architecture et décisions (ADR)
 ```

@@ -33,7 +33,9 @@ RUN uv sync --locked --no-dev --no-editable
 
 # --- Runtime -------------------------------------------------------------------------
 FROM python:${PYTHON_VERSION}-slim-bookworm
-RUN groupadd --system app && useradd --system --gid app --create-home --home-dir /home/app app
+# uid/gid 999 fixed: the sandbox executor runs as the same uid on the shared spool.
+RUN groupadd --system --gid 999 app \
+    && useradd --system --uid 999 --gid 999 --create-home --home-dir /home/app app
 COPY --from=scanner /opt/sonar-scanner /opt/sonar-scanner
 COPY --from=build --chown=app:app /app /app
 ENV PATH="/app/.venv/bin:/opt/sonar-scanner/bin:${PATH}" \
@@ -42,7 +44,8 @@ ENV PATH="/app/.venv/bin:/opt/sonar-scanner/bin:${PATH}" \
     RAW_DATA_DIR=/data/raw \
     WORK_DIR=/data/work \
     SONAR_USER_HOME=/data/cache/sonar
-RUN mkdir -p /data && chown app:app /data
+# /spool: shared with the sandbox executor (same uid 999), see compose.yaml.
+RUN mkdir -p /data /spool && chown app:app /data /spool
 WORKDIR /app
 USER app
 ENTRYPOINT ["repoinsight"]

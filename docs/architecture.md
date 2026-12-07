@@ -52,6 +52,13 @@ reverse proxy (*planned*, `infra/deploy/`).
 7. Results are stored as measurements; the work directory is deleted; status becomes
    `completed` (or `failed` with the reason).
 
+With isolated execution enabled, step 5 is followed by **tests in a Firecracker
+microVM** (`execution/`, `sandbox/`, [ADR 0003](decisions/0003-isolated-execution.md)):
+the worker plans the run (`execution/policy.py`), hands the source to the `executor`
+container through a spool volume, and parses the VM's output strictly
+(`execution/results.py`). Measurements `tests.*` and `build.install_status` come from
+source `sandbox`; the coverage report goes to the SonarQube scan with test files excluded.
+
 Steps 4–6 degrade instead of failing: an error becomes an `unavailable` measurement with
 its reason, so a partial report is still honest.
 
@@ -71,7 +78,8 @@ See [ADR 0001](decisions/0001-sonarqube-integration.md). In short: Community Edi
 one SonarQube project per GitHub repository (`gh:<owner>:<name>`), one project version
 per analysed commit; Python and JS/TS only for now; the repository's own
 `sonar-project.properties` is ignored; the scanner runs with a minimal environment; the
-worker's token is non-admin. Coverage is `unavailable` until tests run in the sandbox.
+worker's token is non-admin. Coverage is `measured` only when the sandbox produced a
+report covering production code; otherwise it is `unavailable` with the reason.
 
 ## Dashboard (`dashboard/`)
 
@@ -95,7 +103,6 @@ data (unit-tested); `views.py` renders.
 | 3 — documentation NLP + ML | README sections and features; trained classifier (Good/Medium/Poor) producing `predicted` measurements | `documentation/`, `ml/`, `data/annotations/` |
 | 4 — assessment | scores with documented weights; evidence-backed recommendations | `assessment/` |
 | 5 — MLOps | MLflow tracking and registry; drift and data-quality monitoring; retraining triggers | `ml/`, `monitoring/`, MLflow service in compose |
-| 5 — isolated execution | builds/tests in ephemeral VMs (KVM/QEMU, Firecracker to evaluate); coverage import into SonarQube | `sandbox/` (separate trust zone), `execution/` (host-side client) |
 | 6 — deployment | reverse proxy, TLS, VPS setup and KVM checks | `infra/deploy/` |
 
 Orchestration and streaming: the Postgres queue is enough today; Kafka or Airflow are
