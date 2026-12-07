@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Iterable
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from repoinsight.domain import AnalysisStatus, Measurement, RepoRef, utcnow
 from repoinsight.storage.db import AnalysisRow, MeasurementRow, RepositoryRow
@@ -85,3 +85,42 @@ def list_analyses(session: Session, limit: int = 20) -> list[AnalysisRow]:
 def count_by_status(session: Session) -> dict[str, int]:
     rows = session.execute(select(AnalysisRow.status, func.count()).group_by(AnalysisRow.status))
     return {status: n for status, n in rows}
+
+
+def list_repositories(session: Session) -> list[RepositoryRow]:
+    """Repositories with at least one analysis, alphabetically."""
+    return list(session.scalars(select(RepositoryRow).order_by(RepositoryRow.full_name)))
+
+
+def completed_analyses(session: Session, repository_id: int | None = None) -> list[AnalysisRow]:
+    """Completed analyses with their measurements loaded, oldest first."""
+    query = (
+        select(AnalysisRow)
+        .where(AnalysisRow.status == AnalysisStatus.COMPLETED)
+        .options(selectinload(AnalysisRow.measurements), selectinload(AnalysisRow.repository))
+        .order_by(AnalysisRow.finished_at)
+    )
+    if repository_id is not None:
+        query = query.where(AnalysisRow.repository_id == repository_id)
+    return list(session.scalars(query))
+
+
+def latest_completed_per_repository(session: Session) -> dict[int, AnalysisRow]:
+    """Most recent completed analysis of each repository, keyed by repository id."""
+    latest: dict[int, AnalysisRow] = {}
+    for analysis in completed_analyses(session):  # oldest first: later ones overwrite
+        if analysis.repository_id is not None:
+            latest[analysis.repository_id] = analysis
+    return latest
+
+
+def find_active_analysis(session: Session, full_name: str) -> AnalysisRow | None:
+    """A pending or running analysis of the same repository, to avoid queueing duplicates."""
+    return session.scalar(
+        select(AnalysisRow)
+        .where(
+            func.lower(AnalysisRow.requested_full_name) == full_name.lower(),
+            AnalysisRow.status.in_([AnalysisStatus.PENDING, AnalysisStatus.RUNNING]),
+        )
+        .limit(1)
+    )

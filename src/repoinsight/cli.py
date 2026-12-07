@@ -72,6 +72,36 @@ def worker(poll_seconds: float = 5.0) -> None:
 
 
 @app.command()
+def dashboard(
+    host: str = typer.Option("127.0.0.1", help="Use 0.0.0.0 inside a container."),
+    port: int = 8501,
+) -> None:
+    """Start the Streamlit dashboard."""
+    import os
+    import sys
+
+    app_file = Path(__file__).parent / "dashboard" / "app.py"
+    args = [
+        sys.executable,
+        "-m",
+        "streamlit",
+        "run",
+        str(app_file),
+        "--server.address",
+        host,
+        "--server.port",
+        str(port),
+        "--server.headless",
+        "true",
+        "--browser.gatherUsageStats",
+        "false",  # no telemetry to Streamlit's servers
+        "--client.toolbarMode",
+        "viewer",  # hide the developer menu and "Deploy" button
+    ]
+    os.execv(sys.executable, args)  # noqa: S606 - fixed argv, no shell
+
+
+@app.command()
 def show(analysis_id: str) -> None:
     """Print an analysis and its measurements."""
     with _sessions()() as session:
