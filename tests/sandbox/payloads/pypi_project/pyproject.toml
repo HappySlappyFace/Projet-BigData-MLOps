@@ -1,0 +1,10 @@
+[project]
+name = "pypi-project"
+version = "0"
+dependencies = ["six==1.17.0"]
+
+[dependency-groups]
+test = ["iniconfig"]
+
+[tool.setuptools]
+py-modules = []

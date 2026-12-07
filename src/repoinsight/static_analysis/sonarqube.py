@@ -19,6 +19,7 @@ from typing import Any
 import httpx
 
 from repoinsight.domain import Measurement, MeasurementStatus, RepoRef
+from repoinsight.execution.policy import TEST_CODE_GLOBS
 
 SOURCE = "sonarqube"
 
@@ -136,6 +137,7 @@ def run_scanner(
     key: str,
     name: str,
     version: str,
+    coverage_report: Path | None = None,
 ) -> str:
     """Run sonar-scanner and return the CE task id of the submitted report."""
     # The scanner reads sonar-project.properties from the project base dir unless told
@@ -159,6 +161,12 @@ def run_scanner(
         "-Dsonar.scm.disabled=true",  # tarballs carry no .git
         "-Dsonar.sourceEncoding=UTF-8",
     ]
+    if coverage_report is not None:  # Cobertura XML produced by the sandbox test run
+        cmd += [
+            f"-Dsonar.python.coverage.reportPaths={coverage_report}",
+            # Coverage of production code only: test files are not "uncovered code".
+            f"-Dsonar.coverage.exclusions={','.join(TEST_CODE_GLOBS)}",
+        ]
     env = {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": str(work_dir),
@@ -198,7 +206,11 @@ def _parse_value(raw: str) -> Any:
 
 
 def to_measurements(
-    raw_measures: dict[str, str], quality_gate: dict[str, Any], *, task_id: str
+    raw_measures: dict[str, str],
+    quality_gate: dict[str, Any],
+    *,
+    task_id: str,
+    coverage_imported: bool = False,
 ) -> list[Measurement]:
     detail = {"ce_task_id": task_id}
     out = [
@@ -215,16 +227,23 @@ def to_measurements(
         )
         for m in METRICS
     ]
-    # SonarQube reports coverage=0 when no coverage report was imported. We never import
-    # one (tests are not executed until the sandbox exists), so 0 would be a fabricated
-    # value: coverage is recorded as unavailable instead of being requested.
-    out.append(
-        Measurement.unavailable(
+    # SonarQube reports coverage=0 when no coverage report was imported, so its value is
+    # only trusted when we imported one (from the sandbox test run).
+    if coverage_imported and "coverage" in raw_measures:
+        coverage = Measurement(
+            "sonar.coverage",
+            _parse_value(raw_measures["coverage"]),
+            MeasurementStatus.MEASURED,
+            SOURCE,
+            detail={**detail, "report": "pytest-cov, sandbox test run"},
+        )
+    else:
+        coverage = Measurement.unavailable(
             "sonar.coverage",
             SOURCE,
-            "no coverage report imported: tests are not executed (requires isolated sandbox)",
+            "no coverage report imported: tests were not executed in the sandbox",
         )
-    )
+    out.append(coverage)
     out.append(
         Measurement(
             "sonar.quality_gate",
@@ -246,7 +265,12 @@ class SonarQubeAnalyzer:
         self.task_timeout_s = task_timeout_s
 
     def analyze(
-        self, ref: RepoRef, commit_sha: str, source_dir: Path, work_dir: Path
+        self,
+        ref: RepoRef,
+        commit_sha: str,
+        source_dir: Path,
+        work_dir: Path,
+        coverage_report: Path | None = None,
     ) -> list[Measurement]:
         key = project_key(ref)
         task_id = run_scanner(
@@ -256,8 +280,13 @@ class SonarQubeAnalyzer:
             key=key,
             name=ref.full_name,
             version=commit_sha[:12],
+            coverage_report=coverage_report,
         )
         self.client.wait_for_task(task_id, self.task_timeout_s)
+        metrics = (*METRICS, "coverage") if coverage_report else METRICS
         return to_measurements(
-            self.client.measures(key, METRICS), self.client.quality_gate(key), task_id=task_id
+            self.client.measures(key, metrics),
+            self.client.quality_gate(key),
+            task_id=task_id,
+            coverage_imported=coverage_report is not None,
         )

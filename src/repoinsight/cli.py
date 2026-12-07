@@ -3,6 +3,7 @@
 import logging
 import uuid
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -99,6 +100,50 @@ def dashboard(
         "viewer",  # hide the developer menu and "Deploy" button
     ]
     os.execv(sys.executable, args)  # noqa: S606 - fixed argv, no shell
+
+
+@app.command("sandbox-run")
+def sandbox_run(
+    source: Annotated[Path, typer.Argument(exists=True, file_okay=False, resolve_path=True)],
+    timeout: int = 1800,
+    tests_timeout: int | None = None,
+) -> None:
+    """Run a local project's tests in the isolated sandbox and print the result.
+
+    For checking the sandbox itself (tests/sandbox/); analyses use the worker.
+    """
+    import json
+
+    from repoinsight.execution.client import ExecutionError, SandboxClient
+    from repoinsight.execution.policy import NotTestable, plan_tests
+    from repoinsight.execution.results import OutputRejected, to_measurements
+
+    try:
+        job = plan_tests(source).job()
+        if tests_timeout:
+            job["timeouts"] = {"tests": tests_timeout}
+    except NotTestable as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    client = SandboxClient(get_settings().spool_dir.resolve(), wait_timeout_s=timeout)
+    try:
+        raw = client.run(source, job)
+        measurements = to_measurements(raw)
+    except (ExecutionError, OutputRejected) as exc:
+        typer.echo(json.dumps({"error": str(exc)}))
+        raise typer.Exit(1) from exc
+    typer.echo(
+        json.dumps(
+            {
+                "result": raw.result,
+                "measurements": {m.key: m.value for m in measurements},
+                "logs": {
+                    k: v.decode(errors="replace")[-4000:]
+                    for k, v in raw.files.items()
+                    if k.startswith("logs/")
+                },
+            }
+        )
+    )
 
 
 @app.command()

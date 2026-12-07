@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     max_archive_members: int = 50_000
     max_readme_bytes: int = 1024 * 1024
 
+    # Isolated execution of tests (Firecracker microVMs run by the `executor` service).
+    # Off by default: without it, repository code is never executed anywhere.
+    execution_enabled: bool = False
+    spool_dir: Path = Path("data/spool")  # shared with the executor container
+    # How long the worker waits for a result: the executor's own VM limit (1200 s)
+    # plus queueing behind other jobs.
+    execution_wait_s: int = 1800
+
 
 @lru_cache
 def get_settings() -> Settings:

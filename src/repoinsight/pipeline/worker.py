@@ -12,6 +12,7 @@ from sqlalchemy.orm import sessionmaker
 from repoinsight.collection.github import GitHubClient
 from repoinsight.config import Settings
 from repoinsight.domain import AnalysisStatus
+from repoinsight.execution.client import SandboxClient
 from repoinsight.pipeline.analysis import Limits, Services, run_analysis
 from repoinsight.static_analysis.sonarqube import ScannerConfig, SonarQubeAnalyzer, SonarQubeClient
 from repoinsight.storage import analyses as store
@@ -40,6 +41,11 @@ def build_services(settings: Settings) -> Services:
     return Services(
         github=GitHubClient(settings.github_api_url, github_token),
         analyzer=analyzer,
+        sandbox=(
+            SandboxClient(settings.spool_dir.resolve(), settings.execution_wait_s)
+            if settings.execution_enabled
+            else None
+        ),
         raw=RawStore(settings.raw_data_dir),
         work_root=settings.work_dir.resolve(),
         limits=Limits(

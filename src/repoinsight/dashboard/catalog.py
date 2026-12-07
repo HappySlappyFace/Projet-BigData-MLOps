@@ -127,6 +127,15 @@ _METRICS = [
     Metric("sonar.functions", "Functions", Section.MAINTAINABILITY),
     Metric("sonar.ncloc_language_distribution", "Lines per language", Section.MAINTAINABILITY),
     # --- Tests & build -----------------------------------------------------------------
+    # --- Tests & build: run in an isolated Firecracker microVM (source "sandbox") -----
+    Metric("tests.status", "Test run", Section.TESTS),
+    Metric("build.install_status", "Dependency installation", Section.TESTS),
+    Metric("tests.total", "Tests", Section.TESTS),
+    Metric("tests.passed", "Tests passed", Section.TESTS, lower_is_better=False),
+    Metric("tests.failed", "Tests failed", Section.TESTS, lower_is_better=True),
+    Metric("tests.errors", "Tests in error", Section.TESTS, lower_is_better=True),
+    Metric("tests.skipped", "Tests skipped", Section.TESTS),
+    Metric("tests.duration_s", "Test duration", Section.TESTS, "s"),
     Metric("sonar.coverage", "Test coverage", Section.TESTS, "%", lower_is_better=False),
 ]
 
