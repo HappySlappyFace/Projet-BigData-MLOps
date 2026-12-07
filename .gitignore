@@ -218,3 +218,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- RepoInsight ---
+# Runtime data (re-collectable). Human annotations are the exception: they are committed.
+data/*
+!data/annotations/
+ci.db

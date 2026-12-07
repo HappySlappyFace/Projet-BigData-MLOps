@@ -1,0 +1,48 @@
+[project]
+name = "repoinsight"
+version = "0.1.0"
+description = "Évaluation de la qualité, de la maintenabilité et de la facilité de prise en main des repositories GitHub."
+readme = "README.md"
+authors = [{ name = "Ayman REBAI" }, { name = "Fares KHLAIFI" }]
+requires-python = ">=3.12"
+dependencies = [
+    "alembic>=1.14",
+    "httpx>=0.28",
+    "psycopg[binary]>=3.2",
+    "pydantic>=2.10",
+    "pydantic-settings>=2.7",
+    "sqlalchemy>=2.0.36",
+    "typer>=0.15",
+]
+
+[project.scripts]
+repoinsight = "repoinsight.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "respx>=0.22",
+    "ruff>=0.9",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "integration: needs the docker compose stack (postgres, sonarqube) running",
+]
+addopts = "-m 'not integration'"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+ignore = ["S101"]  # assert is fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
