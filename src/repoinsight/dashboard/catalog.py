@@ -11,6 +11,7 @@ from enum import StrEnum
 class Section(StrEnum):
     OVERVIEW = "Overview"
     DOCUMENTATION = "Documentation"
+    SETUP = "Getting started"
     CODE_QUALITY = "Code quality"
     MAINTAINABILITY = "Maintainability"
     TESTS = "Tests & build"
@@ -44,6 +45,42 @@ _METRICS = [
     Metric("github.languages_bytes", "Languages (bytes)", Section.OVERVIEW),
     # --- Documentation ---------------------------------------------------------------
     Metric("readme.present", "README present", Section.DOCUMENTATION),
+    # Sections detected by explicit rules (heading, or command/link evidence).
+    *(
+        Metric(f"readme.has_{name}", label, Section.DOCUMENTATION, help=help_)
+        for name, label, help_ in (
+            ("overview", "Project overview", "An intro paragraph also counts."),
+            ("features", "Features", ""),
+            ("prerequisites", "Prerequisites", ""),
+            ("installation", "Installation", "An install command also counts."),
+            ("configuration", "Configuration", ""),
+            ("usage", "Usage / examples", ""),
+            ("documentation", "Further documentation / API", ""),
+            ("tests", "How to run tests", "A test command also counts."),
+            ("contributing", "Contributing", "A link to CONTRIBUTING also counts."),
+            ("license", "License", "A link to LICENSE also counts."),
+        )
+    ),
+    Metric("readme.word_count", "Words outside code blocks", Section.DOCUMENTATION),
+    Metric("readme.heading_count", "Headings", Section.DOCUMENTATION),
+    Metric("readme.code_block_count", "Code blocks", Section.DOCUMENTATION),
+    Metric("readme.link_count", "Links", Section.DOCUMENTATION),
+    Metric("readme.image_count", "Images / badges", Section.DOCUMENTATION),
+    # --- Getting started (files found in the analysed commit) ----------------------
+    Metric("repo.dependency_manifests", "Dependency manifests", Section.SETUP),
+    Metric(
+        "repo.lockfiles",
+        "Lock files",
+        Section.SETUP,
+        help="Pinned dependency versions make installs reproducible.",
+    ),
+    Metric("repo.env_example_files", "Example configuration (.env)", Section.SETUP),
+    Metric("repo.container_files", "Container / dev environment", Section.SETUP),
+    Metric("repo.task_runners", "Task runners", Section.SETUP),
+    Metric("repo.docs_dirs", "Documentation directory", Section.SETUP),
+    Metric("repo.contributing_files", "Contributing guide", Section.SETUP),
+    Metric("repo.license_files", "License file", Section.SETUP),
+    Metric("repo.file_count", "Files", Section.SETUP),
     # --- Code quality (SonarQube static analysis) ------------------------------------
     Metric("sonar.status", "Static analysis", Section.CODE_QUALITY),
     Metric("sonar.quality_gate", "Quality Gate", Section.CODE_QUALITY),
@@ -126,8 +163,15 @@ _METRICS = [
     Metric("sonar.files", "Files", Section.MAINTAINABILITY),
     Metric("sonar.functions", "Functions", Section.MAINTAINABILITY),
     Metric("sonar.ncloc_language_distribution", "Lines per language", Section.MAINTAINABILITY),
-    # --- Tests & build -----------------------------------------------------------------
+    Metric("repo.ci", "Continuous integration", Section.MAINTAINABILITY),
+    Metric("repo.changelog_files", "Changelog", Section.MAINTAINABILITY),
     # --- Tests & build: run in an isolated Firecracker microVM (source "sandbox") -----
+    Metric(
+        "repo.test_file_count",
+        "Test files",
+        Section.TESTS,
+        help="Found by file name and location, in any language; not executed.",
+    ),
     Metric("tests.status", "Test run", Section.TESTS),
     Metric("build.install_status", "Dependency installation", Section.TESTS),
     Metric("tests.total", "Tests", Section.TESTS),

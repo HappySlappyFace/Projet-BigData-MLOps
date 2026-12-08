@@ -18,7 +18,9 @@ Le cadrage complet du projet est dans [`contexte.md`](contexte.md) ; l'architect
 | Stockage PostgreSQL avec provenance de chaque valeur | fonctionne |
 | File d'attente des analyses + worker | fonctionne |
 | Dashboard Streamlit : analyser, rapport, comparer, historique | fonctionne |
-| Analyse NLP du README, modèle ML documentaire | à faire |
+| Analyse du README par règles explicites (sections, preuves, indicateurs textuels) | fonctionne |
+| Structure du dépôt : licence, CI, dépendances, lockfiles, conteneurs, docs, tests | fonctionne |
+| Modèle ML documentaire (comparé aux règles) | à faire |
 | MLflow, monitoring, réentraînement | à faire |
 | Tests Python en microVM Firecracker isolée + couverture importée dans SonarQube | fonctionne (optionnel, nécessite `/dev/kvm`) |
 
@@ -91,8 +93,9 @@ Pour lancer le worker ou le dashboard hors Docker, PostgreSQL et SonarQube doive
 src/repoinsight/
   domain.py            types partagés : URL validée, Measurement (valeur + provenance)
   collection/          client GitHub, extraction sécurisée des archives
+  documentation/       analyse du README par règles (base de comparaison du futur modèle)
   storage/             schéma PostgreSQL, requêtes, stockage brut
-  static_analysis/     scanner SonarQube + client API
+  static_analysis/     scanner SonarQube + client API, structure du dépôt (noms de fichiers)
   execution/           côté worker de l'exécution isolée : politique, spool, lecture des résultats
   pipeline/            enchaînement d'une analyse, file d'attente, worker
   dashboard/           application Streamlit

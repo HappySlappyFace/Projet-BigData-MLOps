@@ -11,7 +11,9 @@ from streamlit.testing.v1 import AppTest
 from repoinsight.config import get_settings
 from repoinsight.dashboard import data
 from repoinsight.dashboard.catalog import CATALOG, Section, metric
+from repoinsight.documentation.readme import analyze_readme
 from repoinsight.domain import AnalysisStatus, Measurement, MeasurementStatus, RepoRef
+from repoinsight.static_analysis.structure import inspect_tree
 from repoinsight.storage import analyses as store
 from repoinsight.storage.db import Base
 
@@ -126,6 +128,32 @@ def test_measurement_table_keeps_provenance_and_unavailable_reason(seeded):
 
     tests_only = data.measurement_table(analysis, Section.TESTS)
     assert list(tests_only["Key"]) == ["sonar.coverage"]
+
+
+def test_readme_and_structure_rows_show_their_evidence(sessions, tmp_path):
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "LICENSE").write_text("MIT")
+    readme = "# Tool\n\n```\npip install tool\n```\n\n## Usage\nRun it.\n"
+    with sessions.begin() as s:
+        seed_analysis(
+            s,
+            "octo/tool",
+            3,
+            "d" * 40,
+            T0,
+            analyze_readme(readme) + inspect_tree(tmp_path / "src"),
+        )
+    with sessions() as s:
+        analysis = store.completed_analyses(s)[0]
+    docs = data.measurement_table(analysis, Section.DOCUMENTATION).set_index("Key")
+    assert docs.loc["readme.has_installation", "Value"] == "Yes"
+    assert docs.loc["readme.has_installation", "Note"] == 'command "pip install"'
+    assert docs.loc["readme.has_usage", "Note"] == 'heading "usage"'
+    assert docs.loc["readme.has_tests", "Value"] == "No"
+    setup = data.measurement_table(analysis, Section.SETUP).set_index("Key")
+    assert setup.loc["repo.license_files", "Value"] == "LICENSE"
+    assert data.measurement_table(analysis).set_index("Key").loc["repo.ci", "Value"] == "none"
+    assert not any(k not in CATALOG for k in data.measurement_table(analysis)["Key"])
 
 
 def test_per_kloc_is_none_when_an_input_is_unavailable(seeded):

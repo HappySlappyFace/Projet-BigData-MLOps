@@ -1,1 +1,1 @@
-"""Static code analysis (SonarQube). Produces tool measurements, not ML predictions."""
+"""Static analysis: SonarQube (measured) and repository structure inspection (computed)."""

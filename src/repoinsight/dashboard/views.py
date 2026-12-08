@@ -226,22 +226,22 @@ def _headline(analysis: AnalysisRow) -> None:
         )
 
 
-_NOT_YET = {
+_NOTES = {
     Section.DOCUMENTATION: (
-        "README content analysis (sections such as installation, usage, tests) and the "
-        "documentation quality model are not implemented yet: only the presence of a "
-        "README is measured."
+        "README sections are detected by explicit rules (a heading naming the section, or "
+        "evidence such as an install command). The documentation quality model is not "
+        "implemented yet."
     ),
-    Section.TESTS: (
-        "Tests and builds are not executed: this requires the isolated VM sandbox, which "
-        "is not enabled. Coverage is therefore unavailable, not zero."
+    Section.SETUP: (
+        'Project files found in the analysed commit, by name only. "none" means no such '
+        "file was found, not that the project lacks the practice entirely."
     ),
 }
 
 
 def _section(analysis: AnalysisRow, section: Section) -> None:
-    if section in _NOT_YET:
-        st.info(_NOT_YET[section], icon=":material/info:")
+    if section in _NOTES:
+        st.info(_NOTES[section], icon=":material/info:")
     if section == Section.CODE_QUALITY:
         st.caption(
             "No issue of a category means none was detected by the SonarQube rules that "

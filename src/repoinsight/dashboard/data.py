@@ -57,9 +57,22 @@ def format_value(m: Metric, value: Any) -> str:
 
 
 def _note(row: MeasurementRow, m: Metric) -> str:
+    detail = row.detail or {}
     if row.status == MeasurementStatus.UNAVAILABLE:
-        return (row.detail or {}).get("reason", "not available")
-    return m.help
+        return detail.get("reason", "not available")
+    return _evidence(detail) or m.help
+
+
+def _evidence(detail: dict) -> str | None:
+    """Why a rule-based result is positive (see documentation/readme.py)."""
+    match detail.get("method"):
+        case "heading":
+            return f'heading "{detail.get("heading", "")}"'
+        case "command" | "link":
+            return f'{detail["method"]} "{detail.get("match", "")}"'
+        case "introduction":
+            return f"introduction paragraph ({detail.get('words')} words)"
+    return None
 
 
 def by_key(analysis: AnalysisRow) -> dict[str, MeasurementRow]:

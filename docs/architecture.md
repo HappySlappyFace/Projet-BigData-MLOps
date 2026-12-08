@@ -43,23 +43,32 @@ reverse proxy (*planned*, `infra/deploy/`).
 2. A worker claims the oldest pending row (`FOR UPDATE SKIP LOCKED`) and marks it `running`.
 3. **GitHub metadata** — repository, languages, head commit SHA. Failure here (404,
    private, rate limit, network) fails the analysis with the error recorded.
-4. **README** — fetched and stored raw; presence recorded as `readme.present`.
+4. **README** — fetched and stored raw; presence recorded as `readme.present`. Then
+   analysed by explicit rules (`documentation/readme.py`): which sections exist
+   (`readme.has_installation`, `…_usage`, `…_tests`, …), each positive result with its
+   evidence (the heading, an install/test command, or a link), plus text features
+   (words outside code, headings, code blocks, links, images). Values are `computed`.
+   These rules are also the baseline for the documentation model (phase 3).
 5. **Source** — tarball of the *pinned commit* (not the moving branch), size-limited
    download, extraction that rejects path traversal, absolute paths, links and device
    files, with total-size and member-count limits (`collection/archive.py`).
-6. **SonarQube** — `sonar-scanner` analyses the extracted files, the worker waits for the
+6. **Structure** — file names only, nothing read or executed
+   (`static_analysis/structure.py`): license, contributing guide, changelog, docs
+   directory, `.env` example, CI configuration, dependency manifests and lock files,
+   container files, task runners, test files (`repo.*`, `computed`).
+7. **SonarQube** — `sonar-scanner` analyses the extracted files, the worker waits for the
    Compute Engine task, then reads measures and the Quality Gate.
-7. Results are stored as measurements; the work directory is deleted; status becomes
+8. Results are stored as measurements; the work directory is deleted; status becomes
    `completed` (or `failed` with the reason).
 
-With isolated execution enabled, step 5 is followed by **tests in a Firecracker
+With isolated execution enabled, step 6 is followed by **tests in a Firecracker
 microVM** (`execution/`, `sandbox/`, [ADR 0003](decisions/0003-isolated-execution.md)):
 the worker plans the run (`execution/policy.py`), hands the source to the `executor`
 container through a spool volume, and parses the VM's output strictly
 (`execution/results.py`). Measurements `tests.*` and `build.install_status` come from
 source `sandbox`; the coverage report goes to the SonarQube scan with test files excluded.
 
-Steps 4–6 degrade instead of failing: an error becomes an `unavailable` measurement with
+Steps 4–7 degrade instead of failing: an error becomes an `unavailable` measurement with
 its reason, so a partial report is still honest.
 
 ## Data model (`storage/db.py`)
@@ -69,7 +78,7 @@ its reason, so a partial report is still honest.
   Re-analysing a repository adds a row, which gives the history.
 - `measurements` — `key`, JSON `value`, `status`, `source`, `collected_at`, `detail`.
   Statuses: `measured` (GitHub/SonarQube), `computed` (RepoInsight, e.g. issues per
-  1,000 lines), `predicted` (ML, *planned*), `unavailable` (value `NULL`, reason in `detail`).
+  1,000 lines, README sections, project files), `predicted` (ML, *planned*), `unavailable` (value `NULL`, reason in `detail`).
 - Raw API payloads are kept on disk per analysis (`storage/raw.py`) for traceability.
 
 ## SonarQube integration
@@ -100,7 +109,7 @@ data (unit-tested); `views.py` renders.
 
 | Phase | Addition | Location |
 |---|---|---|
-| 3 — documentation NLP + ML | README sections and features; trained classifier (Good/Medium/Poor) producing `predicted` measurements | `documentation/`, `ml/`, `data/annotations/` |
+| 3 — documentation ML | trained classifier on the README features above, compared with the rules; classifier (Good/Medium/Poor) producing `predicted` measurements | `documentation/`, `ml/`, `data/annotations/` |
 | 4 — assessment | scores with documented weights; evidence-backed recommendations | `assessment/` |
 | 5 — MLOps | MLflow tracking and registry; drift and data-quality monitoring; retraining triggers | `ml/`, `monitoring/`, MLflow service in compose |
 | 6 — deployment | reverse proxy, TLS, VPS setup and KVM checks | `infra/deploy/` |

@@ -27,8 +27,10 @@ recommendation, not topic modeling. Two-student project; soutenance in February.
   (`worker`, `migrate`, `dashboard`, CLI).
 - Every stored value is a `Measurement` (`domain.py`): key, value, status
   (measured/computed/predicted/unavailable), source, collected_at, detail.
-- Measurement keys are namespaced: `github.*`, `readme.*`, `sonar.*`. Dashboard labels
-  and grouping live in `dashboard/catalog.py`.
+- Measurement keys are namespaced: `github.*`, `readme.*`, `repo.*`, `sonar.*`, `tests.*`,
+  `build.*`. Dashboard labels and grouping live in `dashboard/catalog.py`.
+- Rule-based results (`readme.has_*`, `repo.*`) are `computed` and record their evidence
+  in `detail`; the README rules are the baseline the documentation ML model must beat.
 - Schema changes: edit `storage/db.py`, then `uv run alembic revision --autogenerate`;
   CI runs `alembic check`.
 - Dashboard: pure data shaping in `dashboard/data.py` (unit-tested), Streamlit rendering

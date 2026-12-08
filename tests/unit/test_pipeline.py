@@ -148,6 +148,10 @@ def test_full_analysis(sessions, services, tmp_path):
     assert ms["github.stars"].value == 7
     assert ms["github.license"].value == "MIT"
     assert ms["readme.present"].value is True
+    assert ms["readme.heading_count"].value == 1
+    assert ms["readme.has_installation"].value is False
+    assert ms["repo.file_count"].value == 1
+    assert ms["repo.ci"].status == MeasurementStatus.COMPUTED
     assert ms["sonar.ncloc"].value == 1
     assert ms["sonar.status"].value == "ok"
     assert analyzer.seen == (RepoRef("Octo", "Demo"), SHA, ["app.py"])
@@ -164,6 +168,8 @@ def test_missing_readme_and_failed_scan_degrade_to_unavailable(sessions, service
     analysis, ms, _ = load(sessions, aid)
     assert analysis.status == AnalysisStatus.COMPLETED
     assert ms["readme.present"].value is False
+    assert ms["readme.has_installation"].status == MeasurementStatus.UNAVAILABLE
+    assert ms["readme.word_count"].detail["reason"] == "repository has no README"
     assert ms["sonar.status"].status == MeasurementStatus.UNAVAILABLE
     assert "scanner exploded" in ms["sonar.status"].detail["reason"]
     assert not any((tmp_path / "work").iterdir())
@@ -176,6 +182,21 @@ def test_sonar_not_configured(sessions, services):
     process_next(sessions, services(None))
     _, ms, _ = load(sessions, aid)
     assert ms["sonar.status"].detail["reason"] == "SonarQube is not configured"
+    assert ms["repo.file_count"].value == 1  # structure needs neither SonarQube nor the sandbox
+
+
+@respx.mock
+def test_source_download_failure_marks_structure_unavailable(sessions, services):
+    mock_github()
+    respx.get(f"{API}/repos/Octo/Demo/tarball/{SHA}").respond(500)
+    aid = submit(sessions)
+    process_next(sessions, services(FakeAnalyzer()))
+    analysis, ms, _ = load(sessions, aid)
+    assert analysis.status == AnalysisStatus.COMPLETED
+    assert ms["readme.present"].value is True
+    for key in ("repo.file_count", "repo.ci", "sonar.status"):
+        assert ms[key].status == MeasurementStatus.UNAVAILABLE
+        assert ms[key].detail["reason"].startswith("source code unavailable")
 
 
 @respx.mock

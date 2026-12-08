@@ -1,7 +1,8 @@
 """End-to-end analysis of one repository.
 
-Steps: GitHub metadata -> pin head commit -> README -> source archive ->
-tests in the isolated sandbox (if enabled) -> static analysis (with their coverage).
+Steps: GitHub metadata -> pin head commit -> README (+ rule-based analysis) ->
+source archive -> repository structure -> tests in the isolated sandbox (if enabled) ->
+static analysis (with their coverage).
 A failure of the metadata step fails the analysis; later steps degrade to 'unavailable'
 measurements with the reason, so a partial report is still produced and stays honest.
 """
@@ -18,10 +19,12 @@ from sqlalchemy.orm import Session
 
 from repoinsight.collection.archive import ArchiveRejected, extract_tarball
 from repoinsight.collection.github import GitHubClient, GitHubError, repository_measurements
+from repoinsight.documentation.readme import analyze_readme, readme_unavailable
 from repoinsight.domain import AnalysisStatus, Measurement, MeasurementStatus, RepoRef
 from repoinsight.execution import results as sandbox_results
 from repoinsight.execution.client import ExecutionError, SandboxClient
 from repoinsight.execution.policy import NotTestable, plan_tests
+from repoinsight.static_analysis import structure
 from repoinsight.static_analysis.sonarqube import SonarError
 from repoinsight.storage import analyses as store
 from repoinsight.storage.db import AnalysisRow
@@ -96,23 +99,23 @@ def _collect_readme(session: Session, analysis: AnalysisRow, ref: RepoRef, svc: 
         readme = svc.github.get_readme(ref, svc.limits.max_readme_bytes)
     except GitHubError as exc:
         m = Measurement.unavailable("readme.present", "github", str(exc))
-    else:
-        if readme is not None:
-            svc.raw.put(analysis.id, "README.md", readme.encode())
-        m = Measurement("readme.present", readme is not None, MeasurementStatus.MEASURED, "github")
+        store.add_measurements(session, analysis, [m, *readme_unavailable(str(exc))])
+        return
+    present = readme is not None
+    m = Measurement("readme.present", present, MeasurementStatus.MEASURED, "github")
     store.add_measurements(session, analysis, [m])
+    if readme is None:
+        store.add_measurements(session, analysis, readme_unavailable("repository has no README"))
+        return
+    svc.raw.put(analysis.id, "README.md", readme.encode())
+    store.add_measurements(session, analysis, analyze_readme(readme))
 
 
 def _analyze_source(session: Session, analysis: AnalysisRow, ref: RepoRef, svc: Services) -> None:
-    """Download the pinned commit once, then run tests (sandbox) and the static scan."""
-    if svc.analyzer is None and svc.sandbox is None:
-        store.add_measurements(
-            session,
-            analysis,
-            [_sonar_unavailable("SonarQube is not configured"), _tests_disabled()],
-        )
-        return
+    """Download the pinned commit once: structure, tests (sandbox), then the static scan.
 
+    Nothing from the tree is executed here; only the sandbox runs repository code.
+    """
     svc.work_root.mkdir(parents=True, exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f"{analysis.id}-", dir=svc.work_root))
     try:
@@ -124,11 +127,15 @@ def _analyze_source(session: Session, analysis: AnalysisRow, ref: RepoRef, svc: 
                 session,
                 analysis,
                 [
-                    _sonar_unavailable(reason),
-                    Measurement.unavailable("tests.status", sandbox_results.SOURCE, reason),
+                    *structure.unavailable(reason),
+                    Measurement.unavailable("tests.status", sandbox_results.SOURCE, reason)
+                    if svc.sandbox
+                    else _tests_disabled(),
+                    _sonar_unavailable(reason if svc.analyzer else "SonarQube is not configured"),
                 ],
             )
             return
+        store.add_measurements(session, analysis, structure.inspect_tree(source_dir))
         coverage_report = _run_tests(session, analysis, source_dir, work, svc)
         _run_static_analysis(session, analysis, ref, source_dir, work, svc, coverage_report)
     finally:
